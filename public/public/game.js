@@ -108,6 +108,7 @@ document.getElementById('quit').addEventListener('click', () => {
 function startGame(name, settings) {
   if (currentGame) currentGame.destroy?.();
   currentGame = new GAMES[name](canvas, ctx, settings);
+  currentGame.obstacles = obstaclesToGame(); // pass wall cutouts to the game
   currentGame.onEnd = () => stopGame();
   running = true;
   document.body.classList.add('playing');
@@ -154,13 +155,33 @@ function loop(t) {
   requestAnimationFrame(loop);
 }
 
-/** Apply the warp: render the game to an offscreen buffer, then draw it
- *  through the 8-handle warp mesh onto the main canvas. */
+/** Check if the warp is at identity (no calibration needed) */
+function isWarpIdentity() {
+  const h = calib.handles;
+  const def = [
+    { x: 0.03, y: 0.03 }, { x: 0.5, y: 0.03 }, { x: 0.97, y: 0.03 },
+    { x: 0.97, y: 0.5 }, { x: 0.97, y: 0.97 }, { x: 0.5, y: 0.97 },
+    { x: 0.03, y: 0.97 }, { x: 0.03, y: 0.5 },
+  ];
+  for (let i = 0; i < 8; i++) {
+    if (Math.abs(h[i].x - def[i].x) > 0.002 || Math.abs(h[i].y - def[i].y) > 0.002) return false;
+  }
+  return true;
+}
+
+/** Apply the warp: if no calibration, render directly (fast path). Otherwise
+ *  render to offscreen and draw through the 8-handle mesh. */
 function applyWarp() {
   const dpr = window.devicePixelRatio || 1;
   const W = canvas.width / dpr;
   const H = canvas.height / dpr;
   ctx.clearRect(0, 0, W, H);
+
+  if (isWarpIdentity()) {
+    // FAST PATH: no calibration needed, render the game straight to the canvas
+    currentGame.render(ctx);
+    return;
+  }
 
   // Render the game scene into an offscreen buffer at identity transform
   if (!applyWarp._off) applyWarp._off = document.createElement('canvas');
@@ -171,8 +192,8 @@ function applyWarp() {
   octx.setTransform(dpr, 0, 0, dpr, 0, 0);
   currentGame.render(octx);
 
-  // Draw the buffer through the warp mesh (16x16 segments)
-  const SEG = 16;
+  // Draw the buffer through the warp mesh (10x10 segments = 100, smoother + faster than 256)
+  const SEG = 10;
   for (let i = 0; i < SEG; i++) {
     for (let j = 0; j < SEG; j++) {
       const u0 = i / SEG, u1 = (i + 1) / SEG;
@@ -196,6 +217,23 @@ function applyWarp() {
       ctx.restore();
     }
   }
+
+  // Draw obstacle cutouts (black regions where the game must not project)
+  drawObstacles(ctx, W, H);
+}
+
+/** Obstacles: list of normalized rects {x,y,w,h}. The game blacks these out
+ *  so it appears to go around pictures/frames on the wall. */
+const obstacles = [];
+function drawObstacles(c, W, H) {
+  for (const o of obstacles) {
+    c.fillStyle = '#000';
+    c.fillRect(o.x * W, o.y * H, o.w * W, o.h * H);
+  }
+}
+
+function obstaclesToGame() {
+  return obstacles.map(o => ({ x: o.x, y: o.y, w: o.w, h: o.h }));
 }
 
 // ---------------------------------------------------------------------------
@@ -221,6 +259,21 @@ function drawCalibration() {
   const W = calibCanvas.width / (window.devicePixelRatio || 1);
   const H = calibCanvas.height / (window.devicePixelRatio || 1);
   cctx.clearRect(0, 0, W, H);
+  // draw obstacles first (below grid)
+  for (const o of obstacles) {
+    cctx.fillStyle = 'rgba(248,113,113,0.25)';
+    cctx.fillRect(o.x * W, o.y * H, o.w * W, o.h * H);
+    cctx.strokeStyle = '#f87171';
+    cctx.lineWidth = 2;
+    cctx.strokeRect(o.x * W, o.y * H, o.w * W, o.h * H);
+  }
+  // in-progress obstacle rect
+  if (calib.drawRect) {
+    cctx.fillStyle = 'rgba(248,113,113,0.3)';
+    cctx.fillRect(calib.drawRect.x * W, calib.drawRect.y * H, calib.drawRect.w * W, calib.drawRect.h * H);
+    cctx.strokeStyle = '#f87171'; cctx.lineWidth = 2;
+    cctx.strokeRect(calib.drawRect.x * W, calib.drawRect.y * H, calib.drawRect.w * W, calib.drawRect.h * H);
+  }
   // draw a grid inside the warp
   cctx.strokeStyle = 'rgba(34,211,238,0.5)';
   cctx.lineWidth = 1.5;
@@ -251,8 +304,34 @@ function calibPosFromEvent(e) {
   return { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
 }
 
+// Outline mode: drag to draw obstacle rects on the wall
+calib.outlineMode = false;
+let outlineStart = null;
+
+const calibModeBtn = document.getElementById('calib-mode');
+calibModeBtn.addEventListener('click', () => {
+  calib.outlineMode = !calib.outlineMode;
+  calibModeBtn.textContent = calib.outlineMode ? '🔳 Done outlining' : '⬜ Outline obstacle';
+  calibModeBtn.style.background = calib.outlineMode ? '#f87171' : '';
+  calibModeBtn.style.color = calib.outlineMode ? '#fff' : '';
+  calib.dragIndex = -1;
+  document.getElementById('calib-hint').textContent = calib.outlineMode
+    ? 'Drag on the wall around each picture/frame. Release to finish one. Press Done outlining when finished.'
+    : 'Drag handles 1-8 to warp. Click Outline to mark pictures/frames the game should go around.';
+});
+
+document.getElementById('calib-clear').addEventListener('click', () => {
+  obstacles.length = 0;
+  drawCalibration();
+});
+
 calibCanvas.addEventListener('pointerdown', (e) => {
   const pos = calibPosFromEvent(e);
+  if (calib.outlineMode) {
+    outlineStart = pos;
+    calib.drawRect = { x: pos.x, y: pos.y, w: 0, h: 0 };
+    return;
+  }
   let best = -1, bestDist = 1e9;
   calib.handles.forEach((c, i) => {
     const d = (c.x - pos.x) ** 2 + (c.y - pos.y) ** 2;
@@ -262,18 +341,46 @@ calibCanvas.addEventListener('pointerdown', (e) => {
   if (bestDist < 0.005) { calib.dragIndex = best; calibCanvas.style.cursor = 'grabbing'; }
 });
 calibCanvas.addEventListener('pointermove', (e) => {
+  const pos = calibPosFromEvent(e);
+  if (calib.outlineMode && outlineStart) {
+    calib.drawRect = {
+      x: Math.min(outlineStart.x, pos.x),
+      y: Math.min(outlineStart.y, pos.y),
+      w: Math.abs(pos.x - outlineStart.x),
+      h: Math.abs(pos.y - outlineStart.y),
+    };
+    drawCalibration();
+    return;
+  }
   if (calib.dragIndex >= 0) {
-    calib.handles[calib.dragIndex] = calibPosFromEvent(e);
+    calib.handles[calib.dragIndex] = pos;
     drawCalibration();
   }
 });
-calibCanvas.addEventListener('pointerup', () => {
+calibCanvas.addEventListener('pointerup', (e) => {
+  if (calib.outlineMode && outlineStart) {
+    const pos = calibPosFromEvent(e);
+    const rect = {
+      x: Math.min(outlineStart.x, pos.x),
+      y: Math.min(outlineStart.y, pos.y),
+      w: Math.abs(pos.x - outlineStart.x),
+      h: Math.abs(pos.y - outlineStart.y),
+    };
+    // only keep rects with real size
+    if (rect.w > 0.01 && rect.h > 0.01) {
+      obstacles.push(rect);
+    }
+    outlineStart = null;
+    calib.drawRect = null;
+    drawCalibration();
+    return;
+  }
   calib.dragIndex = -1;
   calibCanvas.style.cursor = 'grab';
 });
 
 calibDone.addEventListener('click', () => {
-  localStorage.setItem('pa-calib', JSON.stringify(calib.handles));
+  localStorage.setItem('pa-calib', JSON.stringify({ handles: calib.handles, obstacles }));
   exitCalibration();
 });
 calibReset.addEventListener('click', () => {
@@ -297,7 +404,13 @@ function exitCalibration() {
 // restore saved calibration
 try {
   const saved = JSON.parse(localStorage.getItem('pa-calib'));
-  if (saved && saved.length === 8) calib.handles = saved;
+  if (saved) {
+    if (Array.isArray(saved.handles) && saved.handles.length === 8) calib.handles = saved.handles;
+    if (Array.isArray(saved.obstacles)) {
+      obstacles.length = 0;
+      obstacles.push(...saved.obstacles);
+    }
+  }
 } catch {}
 
 // ---------------------------------------------------------------------------

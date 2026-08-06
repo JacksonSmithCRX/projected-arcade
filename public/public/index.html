@@ -108,8 +108,10 @@
   <div id="players"></div>
 
   <div id="calib-ui">
-    <div class="hint">Drag the four corner handles to warp the image onto your surface, then press Done.</div>
+    <div class="hint" id="calib-hint">Drag handles 1-8 to warp. Click <b>Outline</b> then drag on the wall to mark pictures/frames the game should go around.</div>
     <div class="row">
+      <button id="calib-mode">⬜ Outline obstacle</button>
+      <button id="calib-clear">🗑 Clear obstacles</button>
       <button id="calib-done">✅ Done</button>
       <button id="calib-reset">↺ Reset</button>
       <button id="calib-close">✕ Back</button>

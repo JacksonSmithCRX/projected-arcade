@@ -6,8 +6,8 @@ export class GameBreakout {
   constructor(canvas, ctx, settings = {}) {
     this.canvas = canvas;
     this.ctx = ctx;
-    this.w = canvas.width;
-    this.h = canvas.height;
+    this.w = canvas.clientWidth || canvas.width;
+    this.h = canvas.clientHeight || canvas.height;
     this.score = 0;
     this.lives = 3;
     this.running = true;
@@ -169,6 +169,23 @@ export class GameBreakout {
           this.score += 10;
           if (br.hp <= 0) this.bricks.splice(i, 1);
           break;
+        }
+      }
+
+      // obstacles (pictures/frames on the wall) - bounce off them
+      if (this.obstacles && this.obstacles.length) {
+        for (const o of this.obstacles) {
+          const ox = o.x * this.w, oy = o.y * this.h, ow = o.w * this.w, oh = o.h * this.h;
+          if (b.x > ox - b.r && b.x < ox + ow + b.r && b.y > oy - b.r && b.y < oy + oh + b.r) {
+            // determine which side to bounce
+            const left = Math.abs(b.x - ox), right = Math.abs(b.x - (ox + ow));
+            const top = Math.abs(b.y - oy), bottom = Math.abs(b.y - (oy + oh));
+            const min = Math.min(left, right, top, bottom);
+            if (min === left || min === right) b.vx = (min === left ? -1 : 1) * Math.abs(b.vx);
+            else b.vy = (min === top ? -1 : 1) * Math.abs(b.vy);
+            this.score += 2;
+            break;
+          }
         }
       }
 

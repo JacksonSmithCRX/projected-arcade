@@ -6,8 +6,8 @@ export class GameSnake {
   constructor(canvas, ctx, settings = {}) {
     this.canvas = canvas;
     this.ctx = ctx;
-    this.w = canvas.width;
-    this.h = canvas.height;
+    this.w = canvas.clientWidth || canvas.width;
+    this.h = canvas.clientHeight || canvas.height;
     this.score = 0;
     this.running = true;
     this.onEnd = null;
