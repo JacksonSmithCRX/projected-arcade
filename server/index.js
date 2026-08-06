@@ -40,8 +40,9 @@ function createRoom() {
   const code = makeRoomCode();
   const room = {
     code,
-    players: new Map(),
-    game: null, // 'breakout' | 'racer' | 'snake'
+    players: new Map(), // phone sockets -> player
+    projectors: new Set(), // projector sockets (get broadcasts too)
+    game: null,
     settings: {},
     createdAt: Date.now(),
   };
@@ -52,6 +53,9 @@ function createRoom() {
 function broadcastRoom(room, msg) {
   const payload = JSON.stringify(msg);
   for (const ws of room.players.keys()) {
+    if (ws.readyState === 1) ws.send(payload);
+  }
+  for (const ws of room.projectors) {
     if (ws.readyState === 1) ws.send(payload);
   }
 }
@@ -110,6 +114,7 @@ wss.on('connection', (ws) => {
         // Recreate or reuse a room for this display
         const room = createRoom();
         ws.room = room;
+        room.projectors.add(ws);
         send(ws, { type: 'projector:room', room: room.code });
         break;
       }
@@ -170,6 +175,9 @@ wss.on('connection', (ws) => {
   ws.on('close', () => {
     const room = ws.room;
     if (room) {
+      if (ws.isProjector) {
+        room.projectors.delete(ws);
+      }
       room.players.delete(ws);
       if (ws.isProjector) {
         // projector left: clean the room

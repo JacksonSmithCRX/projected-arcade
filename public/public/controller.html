@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Projected Arcade - Controller</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-user-select: none; user-select: none; }
+  html, body { width: 100%; height: 100%; background: #0a0e17; color: #e2e8f0;
+    font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+  .screen { position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px; padding: 24px; }
+  .hidden { display: none !important; }
+
+  h1 { font-size: 26px; letter-spacing: 2px; font-weight: 800; color: #22d3ee; }
+  .sub { color: #64748b; font-size: 14px; text-align: center; }
+
+  .join-card { background: #101a30; border: 1px solid rgba(148,163,184,0.2);
+    border-radius: 16px; padding: 28px 24px; width: min(320px, 90vw);
+    display: flex; flex-direction: column; gap: 12px; }
+  .join-card label { font-size: 12px; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px; }
+  .join-card input { background: #0a0e17; border: 1px solid #334155; color: #e2e8f0;
+    padding: 12px; border-radius: 10px; font-size: 22px; text-align: center; letter-spacing: 6px;
+    font-family: ui-monospace, monospace; }
+  .join-card input:focus { outline: none; border-color: #22d3ee; }
+  .btn { background: #22d3ee; color: #06202a; border: none; padding: 14px; border-radius: 12px;
+    font-size: 16px; font-weight: 700; cursor: pointer; }
+  .btn:disabled { opacity: 0.4; }
+
+  /* controller */
+  .status { font-size: 13px; color: #64748b; }
+  .mode-row { display: flex; gap: 8px; }
+  .mode-btn { background: #101a30; border: 1px solid #334155; color: #94a3b8;
+    padding: 10px 14px; border-radius: 10px; font-size: 13px; cursor: pointer; }
+  .mode-btn.active { border-color: #22d3ee; color: #22d3ee; }
+
+  /* gamepad */
+  #gamepad { display: none; flex-direction: column; align-items: center; gap: 20px; }
+  #gamepad.active-mode { display: flex; }
+  .dpad { display: grid; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(3, 64px); gap: 6px; }
+  .dpad button { background: #101a30; border: 1px solid #334155; border-radius: 12px;
+    color: #e2e8f0; font-size: 22px; cursor: pointer; touch-action: none; }
+  .dpad button:active { background: #1e3a5f; }
+  .action-row { display: flex; gap: 24px; }
+  .action-btn { width: 64px; height: 64px; border-radius: 50%; background: #22d3ee;
+    color: #06202a; border: none; font-size: 24px; font-weight: 800; cursor: pointer; }
+
+  /* touchpad */
+  #touchpad { display: none; width: min(90vw, 340px); height: 300px; border-radius: 16px;
+    background: #101a30; border: 1px solid #334155; touch-action: none; position: relative; }
+  #touchpad.active-mode { display: block; }
+  #touchpad .cursor { position: absolute; width: 18px; height: 18px; border-radius: 50%;
+    background: #22d3ee; transform: translate(-50%, -50%); left: 50%; top: 50%; }
+
+  /* gyro */
+  #gyro { display: none; flex-direction: column; align-items: center; gap: 18px; text-align: center; }
+  #gyro.active-mode { display: flex; }
+  #gyro .wheel { width: 160px; height: 160px; border-radius: 50%; border: 4px solid #22d3ee;
+    display: flex; align-items: center; justify-content: center; position: relative; }
+  #gyro .wheel .hub { width: 40px; height: 40px; border-radius: 50%; background: #22d3ee; }
+  #gyro .cal { width: min(70vw, 260px); height: 8px; border-radius: 4px; background: #101a30;
+    border: 1px solid #334155; position: relative; }
+  #gyro .cal .fill { position: absolute; inset: 0; border-radius: 4px; background: #22d3ee; width: 50%; }
+  .gyro-hint { color: #64748b; font-size: 13px; }
+</style>
+</head>
+<body>
+  <!-- Join screen -->
+  <div class="screen" id="join-screen">
+    <h1>PROJECTED ARCADE</h1>
+    <div class="sub">Connect your phone as a controller</div>
+    <div class="join-card">
+      <label>Name</label>
+      <input id="name" maxlength="12" placeholder="Player" value="">
+      <label>Room code (shown on the big screen)</label>
+      <input id="room" maxlength="6" placeholder="••••••" inputmode="numeric">
+      <button class="btn" id="join-btn">Join Game</button>
+    </div>
+    <div class="sub" id="join-error" style="color:#f87171"></div>
+  </div>
+
+  <!-- Controller screen -->
+  <div class="screen hidden" id="controller-screen">
+    <div class="status">Connected as <b id="c-name"></b> · Room <b id="c-room"></b></div>
+    <div class="mode-row">
+      <button class="mode-btn active" data-mode="gamepad">🕹️ Gamepad</button>
+      <button class="mode-btn" data-mode="touchpad">👆 Touchpad</button>
+      <button class="mode-btn" data-mode="gyro">📱 Gyro</button>
+    </div>
+
+    <div id="gamepad">
+      <div class="dpad">
+        <div></div><button data-dir="up">▲</button><div></div>
+        <button data-dir="left">◀</button><div></div><button data-dir="right">▶</button>
+        <div></div><button data-dir="down">▼</button><div></div>
+      </div>
+      <div class="action-row">
+        <button class="action-btn" data-action="fire">A</button>
+        <button class="action-btn" data-action="boost" style="background:#a78bfa;color:#1e1030">B</button>
+      </div>
+    </div>
+
+    <div id="touchpad">
+      <div class="cursor" id="touch-cursor"></div>
+    </div>
+
+    <div id="gyro">
+      <div class="wheel"><div class="hub"></div></div>
+      <div class="cal"><div class="fill" id="gyro-fill"></div></div>
+      <div class="gyro-hint">Tilt your phone left/right to steer. Tap anywhere to calibrate center.</div>
+    </div>
+  </div>
+
+<script type="module" src="/controller.js"></script>
+</body>
+</html>
