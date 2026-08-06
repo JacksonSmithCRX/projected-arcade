@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Projected Arcade</title>
+<style>
+  :root { --bg: #0a0e17; --panel: rgba(16,22,38,0.92); --accent: #22d3ee; --accent2: #a78bfa; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; background: var(--bg); overflow: hidden;
+    font-family: 'Segoe UI', system-ui, sans-serif; color: #e2e8f0; }
+  #stage { position: fixed; inset: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #game-canvas { display: block; }
+  #calib-canvas { display: none; cursor: grab; z-index: 5; }
+  body.calibrating #calib-canvas { display: block; }
+  body.calibrating #game-canvas { display: none; }
+
+  /* Menu overlay */
+  #menu { position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 12px; z-index: 10;
+    background: radial-gradient(ellipse at 50% 30%, #101a30 0%, var(--bg) 75%); }
+  #menu h1 { font-size: 56px; letter-spacing: 4px; font-weight: 800;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  #menu .sub { color: #64748b; font-size: 16px; margin-bottom: 18px; }
+  .game-tile { display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; max-width: 900px; }
+  .card { width: 220px; padding: 20px; border-radius: 14px; background: var(--panel);
+    border: 1px solid rgba(148,163,184,0.15); cursor: pointer; transition: all .18s ease; }
+  .card:hover { transform: translateY(-4px); border-color: var(--accent); box-shadow: 0 8px 30px rgba(34,211,238,0.15); }
+  .card .icon { font-size: 42px; margin-bottom: 10px; }
+  .card h3 { font-size: 18px; margin-bottom: 6px; color: #f1f5f9; }
+  .card p { font-size: 13px; color: #94a3b8; line-height: 1.45; }
+  .menu-footer { position: absolute; bottom: 26px; color: #475569; font-size: 13px;
+    display: flex; gap: 24px; align-items: center; }
+  .menu-footer button { background: none; border: 1px solid #334155; color: #94a3b8;
+    padding: 8px 16px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+  .menu-footer button:hover { border-color: var(--accent); color: var(--accent); }
+  #room-code { font-family: ui-monospace, monospace; font-size: 15px; color: var(--accent);
+    background: rgba(34,211,238,0.08); padding: 4px 10px; border-radius: 6px; }
+
+  /* HUD */
+  #hud { position: absolute; top: 0; left: 0; right: 0; display: none;
+    justify-content: space-between; padding: 14px 20px; z-index: 8; pointer-events: none; }
+  body.playing #hud { display: flex; }
+  #hud .score { font-size: 28px; font-weight: 700; color: #f8fafc; text-shadow: 0 2px 10px rgba(0,0,0,0.6); }
+  #hud .status { font-size: 14px; color: #94a3b8; }
+  #quit { pointer-events: auto; background: rgba(30,41,59,0.8); border: 1px solid #334155;
+    color: #94a3b8; padding: 6px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+  #quit:hover { color: #fca5a5; border-color: #fca5a5; }
+
+  /* Calibration */
+  #calib-ui { position: absolute; inset: 0; z-index: 12; display: none;
+    flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+  body.calibrating #calib-ui { display: flex; }
+  #calib-ui .hint { color: #e2e8f0; font-size: 15px; background: rgba(0,0,0,0.65);
+    padding: 10px 18px; border-radius: 10px; }
+  #calib-ui .row { display: flex; gap: 12px; }
+  #calib-ui button { padding: 10px 22px; border-radius: 10px; border: none; cursor: pointer;
+    font-size: 14px; font-weight: 600; }
+  #calib-done { background: var(--accent); color: #06202a; }
+  #calib-reset { background: #334155; color: #e2e8f0; }
+  #calib-close { background: #1e293b; color: #94a3b8; }
+
+  /* Player list */
+  #players { position: absolute; bottom: 20px; left: 20px; z-index: 8; display: flex; gap: 8px;
+    flex-wrap: wrap; pointer-events: none; }
+  .chip { background: rgba(15,23,42,0.8); border: 1px solid rgba(148,163,184,0.3);
+    padding: 5px 12px; border-radius: 999px; font-size: 13px; color: #e2e8f0; }
+  .chip .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+</style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="game-canvas"></canvas>
+    <canvas id="calib-canvas"></canvas>
+  </div>
+
+  <div id="menu">
+    <h1>PROJECTED ARCADE</h1>
+    <div class="sub">Plug in a projector. Hand out your phones. Play.</div>
+    <div class="game-tile">
+      <div class="card" data-game="breakout">
+        <div class="icon">🧱</div><h3>Cosmic Breakout</h3>
+        <p>Classic brick-breaker with paddles for 1-4 players. Bounce, power-ups, frenzy.</p>
+      </div>
+      <div class="card" data-game="racer">
+        <div class="icon">🏎️</div><h3>Turbo Table</h3>
+        <p>Project a racing track on any table. Tilt your phone like a wheel to steer.</p>
+      </div>
+      <div class="card" data-game="snake">
+        <div class="icon">🐍</div><h3>Neon Snake</h3>
+        <p>Grow the snake, grab the fruit, cut off rivals. Last snake standing wins.</p>
+      </div>
+    </div>
+    <div class="menu-footer">
+      <div>Room code: <span id="room-code">----</span></div>
+      <button id="calibrate-btn">⚙️ Calibrate Projector</button>
+    </div>
+  </div>
+
+  <div id="hud">
+    <div class="score" id="hud-score">0</div>
+    <div class="status" id="hud-status">Waiting for players...</div>
+    <button id="quit">✕ Quit</button>
+  </div>
+  <div id="players"></div>
+
+  <div id="calib-ui">
+    <div class="hint">Drag the four corner handles to warp the image onto your surface, then press Done.</div>
+    <div class="row">
+      <button id="calib-done">✅ Done</button>
+      <button id="calib-reset">↺ Reset</button>
+      <button id="calib-close">✕ Back</button>
+    </div>
+  </div>
+
+<script type="module" src="/game.js"></script>
+</body>
+</html>
